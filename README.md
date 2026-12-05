@@ -17,17 +17,17 @@ REST API интернет-магазина мебели Mebix.
 
 Файл `.env`:
 
-| Переменная | Описание |
-|---|---|
-| `DATABASE_URL` | PostgreSQL connection string |
-| `PORT` | Порт API |
-| `JWT_ACCESS_SECRET` | Секрет access-токена |
-| `JWT_REFRESH_SECRET` | Секрет refresh-токена |
-| `JWT_ACCESS_EXPIRES` | TTL access (например `15m`) |
-| `JWT_REFRESH_EXPIRES` | TTL refresh (например `7d`) |
-| `CORS_ORIGINS` | Разрешённые origins через запятую |
-| `UPLOAD_DIR` | Папка загрузок |
-| `RUN_SEED` | `true` — сид при старте в Docker |
+| Переменная            | Описание                          |
+| --------------------- | --------------------------------- |
+| `DATABASE_URL`        | PostgreSQL connection string      |
+| `PORT`                | Порт API                          |
+| `JWT_ACCESS_SECRET`   | Секрет access-токена              |
+| `JWT_REFRESH_SECRET`  | Секрет refresh-токена             |
+| `JWT_ACCESS_EXPIRES`  | TTL access (например `15m`)       |
+| `JWT_REFRESH_EXPIRES` | TTL refresh (например `7d`)       |
+| `CORS_ORIGINS`        | Разрешённые origins через запятую |
+| `UPLOAD_DIR`          | Папка загрузок                    |
+| `RUN_SEED`            | `true` — сид при старте в Docker  |
 
 В Docker хост БД — `postgres`. Для локального запуска вне compose замените на `localhost`.
 
@@ -48,11 +48,6 @@ npm run dev
 ```bash
 docker compose up -d --build backend
 ```
-
-## Staff
-
-- `admin@mebix.local` / `Admin123!`
-- `editor@mebix.local` / `Admin123!`
 
 ## Основные эндпоинты
 
