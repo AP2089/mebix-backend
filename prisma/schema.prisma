@@ -1,0 +1,364 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  GUEST
+  EDITOR
+  ADMIN
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum OrderStatus {
+  NEW
+  CONFIRMED
+  IN_PRODUCTION
+  SHIPPED
+  COMPLETED
+  CANCELLED
+}
+
+enum AttributeType {
+  SELECT
+  MULTI
+  RANGE
+  BOOLEAN
+}
+
+enum FilterUiType {
+  CHECKBOX
+  RADIO
+  RANGE
+  TOGGLE
+  CHIPS
+}
+
+model User {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  passwordHash String
+  name         String?
+  role         Role           @default(CUSTOMER)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  carts        Cart[]
+  orders       Order[]
+  auditLogs    AuditLog[]
+  refreshTokens RefreshToken[]
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  slug        String     @unique
+  title       String
+  description String?
+  imageUrl    String?
+  parentId    String?
+  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryTree")
+  products    Product[]
+  sortOrder   Int        @default(0)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([parentId])
+}
+
+model Product {
+  id            String           @id @default(cuid())
+  slug          String           @unique
+  sku           String           @unique
+  title         String
+  description   String
+  price         Decimal          @db.Decimal(12, 2)
+  salePrice     Decimal?         @db.Decimal(12, 2)
+  stock         Int              @default(0)
+  status        ProductStatus    @default(DRAFT)
+  isNew         Boolean          @default(false)
+  isSale        Boolean          @default(false)
+  rating        Float            @default(0)
+  popularity    Int              @default(0)
+  widthMm       Int?
+  heightMm      Int?
+  depthMm       Int?
+  leadTimeDays  Int?
+  brand         String?
+  collection    String?
+  room          String?
+  style         String?
+  material      String?
+  color         String?
+  furnitureType String?
+  features      String[]         @default([])
+  tags          String[]         @default([])
+  categoryId    String
+  category      Category         @relation(fields: [categoryId], references: [id])
+  images        ProductImage[]
+  attributes    ProductAttribute[]
+  cartItems     CartItem[]
+  orderItems    OrderItem[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([categoryId])
+  @@index([status])
+  @@index([price])
+  @@index([furnitureType])
+  @@index([material])
+  @@index([color])
+  @@index([style])
+  @@index([room])
+  @@index([brand])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  alt       String?
+  sortOrder Int     @default(0)
+
+  @@index([productId])
+}
+
+model Attribute {
+  id          String           @id @default(cuid())
+  key         String           @unique
+  title       String
+  type        AttributeType    @default(SELECT)
+  values      AttributeValue[]
+  products    ProductAttribute[]
+  filter      FilterDefinition?
+}
+
+model AttributeValue {
+  id          String             @id @default(cuid())
+  attributeId String
+  attribute   Attribute          @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+  value       String
+  slug        String
+  sortOrder   Int                @default(0)
+  products    ProductAttribute[]
+
+  @@unique([attributeId, slug])
+  @@index([attributeId])
+}
+
+model ProductAttribute {
+  id               String          @id @default(cuid())
+  productId        String
+  product          Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  attributeId      String
+  attribute        Attribute       @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+  attributeValueId String?
+  attributeValue   AttributeValue? @relation(fields: [attributeValueId], references: [id])
+  numberValue      Float?
+  boolValue        Boolean?
+
+  @@index([productId])
+  @@index([attributeId])
+  @@index([attributeValueId])
+}
+
+model FilterDefinition {
+  id          String       @id @default(cuid())
+  key         String       @unique
+  title       String
+  uiType      FilterUiType
+  attributeId String?      @unique
+  attribute   Attribute?   @relation(fields: [attributeId], references: [id])
+  sortOrder   Int          @default(0)
+  isActive    Boolean      @default(true)
+  min         Float?
+  max         Float?
+  step        Float?
+}
+
+model Cart {
+  id        String     @id @default(cuid())
+  userId    String?
+  user      User?      @relation(fields: [userId], references: [id])
+  sessionId String?    @unique
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([userId])
+}
+
+model CartItem {
+  id                String   @id @default(cuid())
+  cartId            String
+  cart              Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId         String?
+  product           Product? @relation(fields: [productId], references: [id])
+  quantity          Int      @default(1)
+  unitPrice         Decimal  @db.Decimal(12, 2)
+  title             String
+  isCustom          Boolean  @default(false)
+  constructorConfig Json?
+  summary           String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([cartId])
+  @@index([productId])
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  number          String      @unique
+  userId          String?
+  user            User?       @relation(fields: [userId], references: [id])
+  status          OrderStatus @default(NEW)
+  customerName    String
+  customerEmail   String
+  customerPhone   String
+  shippingAddress String?
+  comment         String?
+  subtotal        Decimal     @db.Decimal(12, 2)
+  total           Decimal     @db.Decimal(12, 2)
+  items           OrderItem[]
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([userId])
+}
+
+model OrderItem {
+  id                String   @id @default(cuid())
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId         String?
+  product           Product? @relation(fields: [productId], references: [id])
+  title             String
+  quantity          Int
+  unitPrice         Decimal  @db.Decimal(12, 2)
+  isCustom          Boolean  @default(false)
+  constructorConfig Json?
+  summary           String?
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model ConstructorType {
+  id          String              @id @default(cuid())
+  slug        String              @unique
+  title       String
+  description String?
+  basePrice   Decimal             @db.Decimal(12, 2)
+  pricePerM2  Decimal             @default(0) @db.Decimal(12, 2)
+  minWidthMm  Int
+  maxWidthMm  Int
+  minHeightMm Int
+  maxHeightMm Int
+  minDepthMm  Int
+  maxDepthMm  Int
+  previewHue  String              @default("#3D5A45")
+  sortOrder   Int                 @default(0)
+  isActive    Boolean             @default(true)
+  options     ConstructorOption[]
+  rules       ConstructorRule[]
+  configs     ConstructorConfig[]
+}
+
+model ConstructorOption {
+  id        String          @id @default(cuid())
+  typeId    String
+  type      ConstructorType @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  groupKey  String
+  groupTitle String
+  key       String
+  title     String
+  priceDelta Decimal        @default(0) @db.Decimal(12, 2)
+  swatch    String?
+  sortOrder Int             @default(0)
+  isDefault Boolean         @default(false)
+
+  @@unique([typeId, key])
+  @@index([typeId])
+}
+
+model ConstructorRule {
+  id          String          @id @default(cuid())
+  typeId      String
+  type        ConstructorType @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  name        String
+  expression  Json
+  description String?
+}
+
+model ConstructorConfig {
+  id        String          @id @default(cuid())
+  typeId    String
+  type      ConstructorType @relation(fields: [typeId], references: [id])
+  payload   Json
+  price     Decimal         @db.Decimal(12, 2)
+  summary   String
+  createdAt DateTime        @default(now())
+
+  @@index([typeId])
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  phone     String?
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String
+  entity     String
+  entityId   String?
+  meta       Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId])
+  @@index([entity])
+}
+
+model Coupon {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  percent   Int?
+  amount    Decimal?  @db.Decimal(12, 2)
+  isActive  Boolean   @default(true)
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+}

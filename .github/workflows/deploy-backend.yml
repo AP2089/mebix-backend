@@ -1,0 +1,95 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: CI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npx prisma validate
+      - run: npx prisma generate
+      - name: Ensure migrations exist
+        run: |
+          test -d prisma/migrations
+          test -f prisma/migrations/migration_lock.toml
+          ls prisma/migrations
+      - run: npm run build
+
+  cd:
+    name: CD
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy with DB backup and Prisma migrate
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 22
+          command_timeout: 30m
+          script: |
+            set -euo pipefail
+
+            ROOT=/opt/mebix
+            ENV_FILE="$ROOT/backend/.env"
+            BACKUP_DIR="$ROOT/backups/postgres"
+            STAMP=$(date +%Y%m%d_%H%M%S)
+            DUMP_FILE="$BACKUP_DIR/mebix_${STAMP}.sql"
+            LATEST_FILE="$BACKUP_DIR/mebix_latest.sql"
+
+            if [ ! -f "$ENV_FILE" ]; then
+              echo "Missing $ENV_FILE (POSTGRES_USER/PASSWORD/DB, DATABASE_URL)"
+              exit 1
+            fi
+
+            # Load POSTGRES_* and DATABASE_URL from backend/.env (no secrets in workflow)
+            set -a
+            # shellcheck disable=SC1090
+            . "$ENV_FILE"
+            set +a
+
+            if [ -z "${POSTGRES_USER:-}" ] || [ -z "${POSTGRES_PASSWORD:-}" ] || [ -z "${POSTGRES_DB:-}" ]; then
+              echo "Missing POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB in backend/.env"
+              exit 1
+            fi
+
+            mkdir -p "$BACKUP_DIR"
+
+            echo "==> Backup production DB -> $DUMP_FILE"
+            docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" mebix-postgres \
+              pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl \
+              > "$DUMP_FILE"
+
+            cp "$DUMP_FILE" "$LATEST_FILE"
+            ls -lh "$DUMP_FILE" "$LATEST_FILE"
+
+            # Keep dated dumps for 14 days; always keep mebix_latest.sql
+            find "$BACKUP_DIR" -type f -name 'mebix_*.sql' ! -name 'mebix_latest.sql' -mtime +14 -delete || true
+
+            echo "==> Pull backend"
+            cd "$ROOT/backend"
+            git pull origin main
+
+            echo "==> Rebuild backend"
+            cd "$ROOT"
+            docker compose up -d --build backend
+
+            echo "==> Apply Prisma migrations to existing DB (no reset)"
+            docker compose exec -T backend npx prisma migrate deploy
+
+            echo "==> Done. Dump: $DUMP_FILE"
